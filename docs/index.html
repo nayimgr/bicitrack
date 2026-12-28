@@ -37,7 +37,7 @@ a { color: var(--full); }
 :focus-visible { outline: 2px solid var(--full); outline-offset: 2px; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 
-header, main, footer { max-width: 1440px; margin: 0 auto; padding-inline: 32px; }
+header, main, footer { max-width: 1080px; margin: 0 auto; padding-inline: 32px; }
 header { padding-block: 32px 24px; }
 h1 { font: 500 clamp(32px, 4vw, 40px)/1.1 var(--cond); margin-bottom: 8px; }
 h2 { font: 500 28px/32px var(--cond); }
@@ -66,7 +66,7 @@ section > p { color: var(--second); margin: 4px 0 16px; max-width: 72ch; }
 .dot.ring { box-shadow: 0 0 0 1px var(--muted); }
 .ramp { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--empty), var(--full)); box-shadow: 0 0 0 1px var(--line); }
 
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) 384px; gap: 16px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 352px; gap: 16px; }
 #map { min-height: 584px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); z-index: 0; }
 .panel { padding: 20px; display: flex; flex-direction: column; gap: 20px; }
 .panel h2 { font-size: 24px; line-height: 28px; }
@@ -475,7 +475,7 @@ function renderWeek() {
 
   host.replaceChildren();
   const small = host.clientWidth < 600, W = Math.max(280, host.clientWidth);
-  const rowH = small ? 52 : 72, gap = 12, pad = { l: small ? 40 : 88, r: 48, t: 8, b: 28 };
+  const rowH = small ? 56 : 88, gap = 12, pad = { l: small ? 40 : 88, r: 48, t: 8, b: 28 };
   const H = pad.t + 7 * (rowH + gap) - gap + pad.b, bottom = H - pad.b;
   const n = series[0].dow[0].length;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, class: "chart", role: "img", tabindex: 0,
