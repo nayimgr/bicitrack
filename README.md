@@ -10,8 +10,8 @@ suficientes para ver dónde está la señal.
 |---|---|
 | `collector.py` | Consulta el feed y guarda los cambios en `bicimad.sqlite` (solo librería estándar) |
 | `detect_refills.py` | Análisis offline de reposiciones: `events.csv`, resumen por estación y gráficas |
-| `export_dashboard.py` | Genera el `data.json` del dashboard: ocupación cada 15 min de los últimos 7 días, día típico y % de tiempo vacía/llena (`--step`, `--days`) |
-| `docs/index.html` | Dashboard (mapa de ocupación, serie temporal, día típico, mapa de calor de todas las estaciones, tabla) |
+| `export_dashboard.py` | Genera el `data.json` del dashboard: ocupación cada 15 min de los últimos 7 días, perfil medio de cada día de la semana, grupos de estaciones por ritmo (se llenan de día o de noche) y % de tiempo vacía/llena (`--step`, `--days`) |
+| `docs/index.html` | Dashboard (mapa por ocupación o por ritmo, semana de lunes a domingo, mapa de calor de todas las estaciones, tabla) |
 | `publish.sh` | Exporta y publica en la rama `gh-pages` |
 | `bicitrack.service` | Servicio systemd de usuario para dejar el recolector corriendo |
 
