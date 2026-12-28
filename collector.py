@@ -151,7 +151,7 @@ def main():
     ap.add_argument("--once", action="store_true", help="una sola consulta y salir")
     args = ap.parse_args()
 
-    con = sqlite3.connect(args.db)
+    con = sqlite3.connect(args.db, timeout=60)
     con.executescript(SCHEMA)
 
     feeds = discover_feeds()
