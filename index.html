@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bicitrack · A qué hora hay bicis en BiciMAD</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%230a6f9e' d='M1 2h4v12H1zM6 2h4v12H6z'/><path fill='%23a3a3a9' d='M11 2h4v12h-4z'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Condensed:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root {
+  --bg: #f5f5f6; --surface: #ffffff; --raised: #ededef; --ink: #171717; --second: #525256; --muted: #6c6c72;
+  --line: #e2e2e5; --grid: #ececee; --night: #f5f5f6;
+  /* Ocupación (secuencial): blanco vacía → azul llena */
+  --empty: #ffffff; --full: #0a6f9e; --nodata: #a3a3a9;
+  /* Grupos por ritmo: identidad, nunca cantidad */
+  --g-day: #d9730d; --g-night: #2a9d8f; --g-none: #a3a3a9;
+  --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cond: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #141415; --surface: #19191b; --raised: #2a2a2d; --ink: #ededed; --second: #a9a9ae; --muted: #919197;
+    --line: #2b2b2e; --grid: #252528; --night: #202022;
+    --empty: #eef3f5; --full: #2f86c4; --nodata: #5f5f65; --g-none: #75757b;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/24px var(--body); }
+a { color: var(--full); }
+:focus-visible { outline: 2px solid var(--full); outline-offset: 2px; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+
+header, main, footer { max-width: 1080px; margin: 0 auto; padding-inline: 32px; }
+header { padding-block: 32px 24px; }
+h1 { font: 500 clamp(32px, 4vw, 40px)/1.1 var(--cond); margin-bottom: 8px; }
+h2 { font: 500 28px/32px var(--cond); }
+h3 { font: 500 14px/20px var(--body); color: var(--second); }
+.meta, .sub { color: var(--second); }
+.sub { font-size: 14px; line-height: 20px; }
+
+section { margin-top: 48px; }
+section > p { color: var(--second); margin: 4px 0 16px; max-width: 72ch; }
+.card, .panel { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.card { padding: 20px; }
+.notice { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 20px; margin-bottom: 16px; color: var(--second); }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 12px; }
+.seg { display: inline-flex; padding: 4px; gap: 4px; background: var(--raised); border-radius: 10px; }
+.seg button {
+  font: 500 14px/20px var(--body); color: var(--second); background: none; border: 0; border-radius: 6px;
+  padding: 4px 12px; cursor: pointer; transition: color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed=true] { background: var(--surface); color: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; line-height: 20px; color: var(--second); }
+.legend > span { display: inline-flex; align-items: center; gap: 8px; }
+.key { display: inline-block; flex: none; width: 16px; height: 0; border-top: 2px solid; }
+.dot { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.dot.ring { box-shadow: 0 0 0 1px var(--muted); }
+.ramp { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--empty), var(--full)); box-shadow: 0 0 0 1px var(--line); }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 352px; gap: 16px; }
+#map { min-height: 584px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); z-index: 0; }
+.panel { padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+.panel h2 { font-size: 24px; line-height: 28px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.facts dt { color: var(--second); font-size: 14px; line-height: 20px; }
+.facts dd { font: 500 28px/32px var(--cond); }
+.group { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--second); }
+.panel .legend { margin: 4px 0 8px; }
+.panel .foot { margin-top: auto; }
+.reset {
+  align-self: flex-start; font: 500 14px/20px var(--body); color: var(--ink); background: var(--raised);
+  border: 0; border-radius: 8px; padding: 8px 16px; cursor: pointer; transition: background-color 150ms var(--ease);
+}
+.reset:hover { background: var(--line); }
+
+/* Anclajes: una marca por anclaje, azul si tiene bici */
+.docks {
+  --u: 8px; display: inline-block; height: 20px; width: calc(var(--cap) * var(--u)); max-width: 100%;
+  background: linear-gradient(90deg, var(--full) calc(var(--bikes) * var(--u)), var(--line) 0);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(var(--u) - 2px), transparent 0 var(--u));
+  mask: repeating-linear-gradient(90deg, #000 0 calc(var(--u) - 2px), transparent 0 var(--u));
+}
+td .docks { --u: 4px; height: 12px; vertical-align: middle; -webkit-mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 0 4px); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 0 4px); }
+
+.chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; border-radius: 4px; }
+.chart text { font: 400 12px var(--body); fill: var(--muted); font-variant-numeric: tabular-nums; }
+.chart text.dayname { font: 500 14px var(--body); fill: var(--ink); }
+.tip {
+  position: absolute; pointer-events: none; z-index: 5; display: none; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 14px; line-height: 20px;
+  white-space: nowrap; box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+}
+.tip strong { font-weight: 500; font-variant-numeric: tabular-nums; }
+.tip .t { color: var(--second); }
+.tip .r { display: flex; align-items: center; gap: 8px; }
+
+#weekLegend { margin-bottom: 16px; }
+details { margin-top: 16px; }
+summary { font-size: 14px; line-height: 20px; color: var(--second); cursor: pointer; }
+
+.heat { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 8px 12px; margin-top: 16px; }
+#heatGroups { position: relative; }
+#heatGroups div { position: absolute; inset-inline: 0; border-right: 4px solid; padding-right: 12px; font-size: 14px; line-height: 20px; overflow: hidden; }
+#heatGroups span { display: block; color: var(--second); }
+#heat { display: block; width: 100%; height: 640px; cursor: crosshair; }
+#heatAxis { grid-column: 2; position: relative; height: 20px; font-size: 12px; line-height: 20px; color: var(--muted); }
+#heatAxis span { position: absolute; padding-left: 4px; border-left: 1px solid var(--muted); white-space: nowrap; }
+
+.tablewrap { overflow: auto; max-height: 520px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+thead th { position: sticky; top: 0; background: var(--surface); font: 500 14px/20px var(--body); color: var(--second); z-index: 1; }
+th button { font: inherit; color: inherit; background: none; border: 0; padding: 8px 0; cursor: pointer; }
+th button:hover, th[aria-sort] button { color: var(--ink); }
+.num { text-align: right; }
+td .cell { display: inline-flex; align-items: center; gap: 8px; }
+td .count { display: inline-block; width: 64px; }
+#rows tr { cursor: pointer; transition: background-color 120ms var(--ease); }
+#rows tr:hover { background: var(--bg); }
+#rows tr.sel { background: color-mix(in srgb, var(--full) 12%, transparent); }
+#rows tr:focus-visible { outline-offset: -2px; }
+input[type=search] {
+  font: 400 16px/24px var(--body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--muted); border-radius: 8px; padding: 8px 12px; width: min(100%, 320px);
+}
+input::placeholder { color: var(--muted); opacity: 1; }
+
+footer { padding-block: 48px; color: var(--second); font-size: 14px; line-height: 20px; }
+footer p { max-width: 80ch; } footer p + p { margin-top: 8px; }
+
+.leaflet-container { font: inherit; }
+.leaflet-tooltip { font: 400 14px/20px var(--body); }
+.leaflet-container .leaflet-control-attribution { font-size: 12px; }
+/* Mapa base apagado para que destaquen las estaciones; en oscuro se invierte */
+.leaflet-tile-pane { filter: grayscale(1); opacity: 0.5; }
+@media (prefers-color-scheme: dark) {
+  .leaflet-tile-pane { filter: grayscale(1) invert(1); opacity: 0.4; }
+  .leaflet-tooltip { background: var(--surface); color: var(--ink); border-color: var(--line); }
+  .leaflet-bar a, .leaflet-container .leaflet-control-attribution { background: var(--surface); color: var(--ink); border-color: var(--line); }
+  .leaflet-container .leaflet-control-attribution a { color: inherit; }
+  .leaflet-bar a:hover { background: var(--raised); color: var(--ink); }
+}
+
+@media (max-width: 960px) {
+  header, main, footer { padding-inline: 16px; }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  #map { min-height: 320px; height: 56vh; max-height: 520px; }
+  .card { padding: 16px; }
+  .heat { grid-template-columns: 4px minmax(0, 1fr); gap: 8px; }
+  #heatGroups div { color: transparent; padding: 0; }
+  #heatGroups span { display: none; }
+  #heat { height: 480px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>A qué hora hay bicis en BiciMAD</h1>
+  <p class="meta" id="meta">Cargando datos…</p>
+</header>
+
+<main>
+  <div id="notice"></div>
+  <div class="bar">
+    <div class="seg" id="mode" role="group" aria-label="Color del mapa">
+      <button type="button" data-mode="occ" aria-pressed="true">Ocupación ahora</button>
+      <button type="button" data-mode="group" aria-pressed="false">Ritmo diario</button>
+    </div>
+    <div class="legend" id="mapLegend"></div>
+  </div>
+  <div class="hero">
+    <div id="map" role="region" aria-label="Mapa de estaciones"></div>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+
+  <section>
+    <h2 id="weekTitle">De lunes a domingo</h2>
+    <p id="weekSub"></p>
+    <div class="card" id="weekCard">
+      <div class="legend" id="weekLegend"></div>
+      <div id="week"></div>
+      <details><summary>Ver como tabla</summary><div class="tablewrap" id="weekTable"></div></details>
+    </div>
+  </section>
+
+  <section>
+    <h2 id="heatTitle">Dos ritmos opuestos</h2>
+    <p id="heatSub"></p>
+    <div class="card" id="heatCard">
+      <div class="legend"><span>Vacía<i class="ramp"></i>Llena</span><span><i class="dot" style="background:var(--nodata)"></i>Sin datos o fuera de servicio</span></div>
+      <div class="heat">
+        <div id="heatGroups"></div>
+        <canvas id="heat" role="img" aria-label="Mapa de calor de la ocupación de cada estación en los últimos días, agrupadas por ritmo diario"></canvas>
+        <div id="heatAxis" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Buscar una estación</h2>
+    <p>Vacía y llena son el porcentaje del tiempo sin bicis o sin huecos desde que empezó la recogida. Pulsa una fila para verla en el mapa.</p>
+    <div class="card">
+      <div class="bar"><input type="search" id="q" placeholder="Nombre o número" aria-label="Buscar estación"><span class="sub" id="count" role="status"></span></div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p id="method"></p>
+  <p>Datos: feed GBFS público de BiciMAD (EMT Madrid / Ayuntamiento de Madrid). Mapa © OpenStreetMap. Código: <a href="https://github.com/nayimgr/bicitrack">github.com/nayimgr/bicitrack</a>.</p>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const SVGNS = "http://www.w3.org/2000/svg";
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const nf = (d = 0) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: d });
+const NUM = nf(), NUM1 = nf(1);
+const pct = f => f == null ? "—" : `${NUM.format(f * 100)} %`;
+const known = a => a.filter(v => v != null);
+
+let D, map, mode = "occ", markers = {}, selected = null;
+let fmtTime, fmtDay, fmtDate, localParts, tsAt;   // dependen de D.timezone
+
+const DAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+const GROUPS = {
+  day: { name: "Se llenan de día", one: "Se llena de día", color: "--g-day" },
+  none: { name: "Sin ritmo claro", one: "Sin ritmo claro", color: "--g-none" },
+  night: { name: "Se llenan de noche", one: "Se llena de noche", color: "--g-night" },
+};
+const hasGroups = () => !!(D.groups && D.groups.day.n && D.groups.night.n);
+
+// ---------- DOM ----------
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function h(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids.filter(k => k != null));
+  return e;
+}
+function mark(cls, color, prop = "background") {
+  const i = h("i", { className: cls }); i.style[prop] = color; return i;
+}
+function lineKey(color, dash) {
+  const i = mark("key", color, "borderTopColor"); if (dash) i.style.borderTopStyle = "dashed"; return i;
+}
+const legend = items => items.map(([key, text]) => h("span", {}, key, text));
+
+function docks(s) {
+  const e = h("span", { className: "docks", ariaHidden: "true" });
+  e.style.setProperty("--cap", s.cap); e.style.setProperty("--bikes", Math.min(s.bikes, s.cap));
+  return e;
+}
+const bikesText = s => !s.open ? "Cerrada" : s.bikes == null ? "—" : `${s.bikes}${s.cap ? ` / ${s.cap}` : ""}`;
+const title = s => s.name ?? s.id;
+
+// ---------- color de ocupación (blanco vacía → azul llena) ----------
+const hex2rgb = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16));
+let RAMP;
+const setRamp = () => { RAMP = { empty: hex2rgb(css("--empty")), full: hex2rgb(css("--full")) }; };
+const occRGB = f => RAMP.empty.map((v, i) => Math.round(v + (RAMP.full[i] - v) * f));
+const occColor = f => f == null ? css("--nodata") : `rgb(${occRGB(Math.max(0, Math.min(1, f))).join(",")})`;
+const occOf = s => (s.open && s.cap && s.bikes != null) ? Math.min(1, s.bikes / s.cap) : null;
+
+// ---------- tooltip compartido por las gráficas ----------
+function tipIn(card) {
+  return card.querySelector(":scope > .tip") ?? card.appendChild(h("div", { className: "tip" }));
+}
+function placeTip(tip, card, x, y) {
+  tip.style.display = "block";
+  const left = x + 12 + tip.offsetWidth > card.clientWidth ? x - 12 - tip.offsetWidth : x + 12;
+  tip.style.left = `${Math.max(0, left)}px`; tip.style.top = `${y}px`;
+}
+const tipRow = (key, value, name) =>
+  h("div", { className: "r" }, key, h("strong", {}, value), name ? h("span", { className: "t" }, name) : null);
+
+function linePath(values, x, y, breakAt) {
+  let d = "", pen = false;
+  values.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    if (breakAt?.(i)) pen = false;
+    d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true;
+  });
+  return d;
+}
+
+// ---------- gráfica de líneas con cruceta y tooltip ----------
+// cfg: { n, series:[{name, values, color, dash}], yMax, yFmt(v, enTooltip), yTicks,
+//        ref:{v,label}, xTicks:[{i,label}], xTip(i), shade:[[i0,i1]], height, label }
+function lineChart(host, card, cfg) {
+  host.replaceChildren();
+  const W = Math.max(240, host.clientWidth), H = cfg.height;
+  const pad = { l: 40, r: 12, t: 12, b: 24 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, class: "chart", role: "img", tabindex: 0, "aria-label": cfg.label }, host);
+  const x = i => pad.l + (W - pad.l - pad.r) * i / cfg.n;
+  const y = v => H - pad.b - (H - pad.t - pad.b) * Math.min(v, cfg.yMax) / cfg.yMax;
+
+  for (const [i0, i1] of cfg.shade)
+    el("rect", { x: x(i0), y: pad.t, width: x(i1) - x(i0), height: H - pad.t - pad.b, fill: css("--night") }, svg);
+  for (const t of cfg.yTicks) {
+    el("line", { x1: pad.l, x2: W - pad.r, y1: y(t), y2: y(t), stroke: css(t ? "--grid" : "--line") }, svg);
+    el("text", { x: pad.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = cfg.yFmt(t);
+  }
+  for (const t of cfg.xTicks)
+    el("text", { x: x(t.i), y: H - 4, "text-anchor": "middle" }, svg).textContent = t.label;
+  if (cfg.ref) {
+    el("line", { x1: pad.l, x2: W - pad.r, y1: y(cfg.ref.v), y2: y(cfg.ref.v), stroke: css("--second"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+    el("text", { x: W - pad.r, y: y(cfg.ref.v) + 16, "text-anchor": "end" }, svg).textContent = cfg.ref.label;
+  }
+  for (const s of cfg.series)
+    el("path", { d: linePath(s.values, x, y), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round",
+      "stroke-linecap": "round", "stroke-dasharray": s.dash ?? "" }, svg);
+
+  const cross = el("line", { y1: pad.t, y2: H - pad.b, stroke: css("--muted"), visibility: "hidden" }, svg);
+  const dots = cfg.series.map(s => el("circle", { r: 4, fill: s.color, stroke: css("--surface"), "stroke-width": 2, visibility: "hidden" }, svg));
+  const tip = tipIn(card);
+  let cur = 0;
+  const hide = () => { tip.style.display = "none"; [cross, ...dots].forEach(d => d.setAttribute("visibility", "hidden")); };
+  const show = i => {
+    cur = i = Math.max(0, Math.min(cfg.n - 1, i));
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(h("div", { className: "t" }, cfg.xTip(i)));
+    cfg.series.forEach((s, k) => {
+      const v = s.values[i];
+      dots[k].setAttribute("visibility", v == null ? "hidden" : "visible");
+      if (v != null) { dots[k].setAttribute("cx", x(i)); dots[k].setAttribute("cy", y(v)); }
+      tip.append(tipRow(lineKey(s.color, s.dash), v == null ? "sin datos" : cfg.yFmt(v, true), s.name));
+    });
+    const cr = card.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    placeTip(tip, card, hr.left - cr.left + x(i) * hr.width / W, hr.top - cr.top + 8);
+  };
+  svg.addEventListener("pointermove", e => {
+    const r = svg.getBoundingClientRect();
+    show(Math.round(((e.clientX - r.left) * W / r.width - pad.l) / (W - pad.l - pad.r) * cfg.n));
+  });
+  svg.addEventListener("pointerleave", hide);
+  svg.addEventListener("focus", () => { if (svg.matches(":focus-visible")) show(cur); });
+  svg.addEventListener("blur", hide);
+  svg.addEventListener("keydown", e => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) { e.preventDefault(); show(cur + step); } else if (e.key === "Escape") hide();
+  });
+}
+
+// ---------- ejes de tiempo ----------
+function setupTime() {
+  const tz = D.timezone, f = o => new Intl.DateTimeFormat("es-ES", { timeZone: tz, ...o });
+  fmtTime = f({ weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  fmtDay = f({ weekday: "short", day: "numeric" });
+  fmtDate = ts => fmtTime.format(new Date(ts * 1000));
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  localParts = ts => {
+    const p = Object.fromEntries(parts.formatToParts(new Date(ts * 1000)).map(x => [x.type, x.value]));
+    return { dow: week.indexOf(p.weekday), day: p.day, min: +p.hour * 60 + +p.minute };
+  };
+  tsAt = i => D.t0 + i * D.step;
+  // Día y hora local de cada instante de la serie reciente
+  D.when = D.net.occ.map((_, i) => localParts(tsAt(i)));
+}
+const clock = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+function dayAxis(n, every) {
+  const ticks = [];
+  for (let hr = 0; hr <= 24; hr += every) ticks.push({ i: hr * n / 24, label: `${hr} h` });
+  return { ticks, shade: [[0, n / 4]], xTip: i => clock(Math.round(i * 1440 / n)) };
+}
+function niceTicks(max) {
+  const step = max <= 10 ? 2 : max <= 20 ? 5 : 10;
+  const t = []; for (let v = 0; v <= max; v += step) t.push(v); return t;
+}
+const roundUp = v => Math.max(10, Math.ceil(v / 10) * 10);
+const x100 = a => a.map(v => v == null ? null : v * 100);
+
+// ---------- panel lateral ----------
+function renderPanel() {
+  const s = selected, facts = h("dl", { className: "facts" });
+  const fact = (k, v) => facts.append(h("div", {}, h("dt", {}, k), h("dd", {}, v)));
+  const box = h("div"), host = h("div"), leg = h("div", { className: "legend" });
+  box.style.position = "relative";
+  const kids = [h("h2", {}, s ? title(s) : "Toda la red")];
+  let cfg;
+
+  if (!s) {
+    const open = D.stations.filter(x => x.open && x.bikes != null);
+    fact("Bicis ahora", NUM.format(known(D.net.bikes).at(-1) ?? 0));
+    fact("Ocupación ahora", pct(known(D.net.occ).at(-1)));
+    fact("Estaciones vacías", open.filter(x => x.bikes === 0).length);
+    fact("Estaciones llenas", open.filter(x => x.cap && x.bikes >= x.cap).length);
+    kids.push(facts);
+    const series = hasGroups()
+      ? ["day", "night"].map(g => ({ name: GROUPS[g].name.toLowerCase(), values: x100(D.groups[g].wd), color: css(GROUPS[g].color) }))
+      : [{ name: "toda la red", values: x100(D.net.wd), color: css("--full") }];
+    const yMax = roundUp(Math.max(...series.flatMap(q => known(q.values)), 0));
+    if (hasGroups()) leg.append(...legend(series.map((q, k) => [lineKey(q.color), GROUPS[["day", "night"][k]].name])));
+    box.append(h("h3", {}, "Un día laborable medio"), leg, host);
+    cfg = { yMax, yTicks: [0, yMax / 2, yMax], yFmt: v => `${NUM.format(v)} %`, series, label: "Ocupación media por hora en un día laborable" };
+  } else {
+    if (s.group) kids.push(h("p", { className: "group" }, mark("dot", css(GROUPS[s.group].color)), GROUPS[s.group].one));
+    if (s.open && s.cap && s.bikes != null) kids.push(docks(s));
+    fact("Bicis ahora", bikesText(s));
+    fact("Ocupación ahora", pct(occOf(s)));
+    fact("Tiempo vacía", pct(s.pEmpty));
+    fact("Tiempo llena", pct(s.pFull));
+    kids.push(facts);
+    const yMax = Math.max(1, s.cap ?? 0, ...known(s.wd), ...known(s.we));
+    leg.append(...legend([[lineKey(css("--full")), "Laborables"], [lineKey(css("--muted"), true), "Fin de semana"]]));
+    box.append(h("h3", {}, "Un día medio"), leg, host);
+    cfg = { yMax, yTicks: niceTicks(yMax), yFmt: (v, tip) => tip ? `${NUM1.format(v)} bicis` : v,
+      ref: s.cap ? { v: s.cap, label: `Capacidad ${s.cap}` } : null, label: "Bicis de media por hora del día",
+      series: [{ name: "laborables", values: s.wd, color: css("--full") },
+               { name: "fin de semana", values: s.we, color: css("--muted"), dash: "5 4" }] };
+  }
+  kids.push(box);
+  kids.push(s ? h("button", { className: "reset foot", type: "button", onclick: () => select(null) }, "Ver toda la red")
+              : h("p", { className: "sub foot" }, "Pulsa una estación del mapa para ver su semana."));
+  $("#panel").replaceChildren(...kids);
+  const n = cfg.series[0].values.length, ax = dayAxis(n, 6);
+  lineChart(host, box, { n, height: 232, xTicks: ax.ticks, xTip: ax.xTip, shade: ax.shade, ...cfg });
+}
+
+// ---------- semana: siete franjas apiladas con el mismo eje de 0 a 24 h ----------
+function lastWeek(s) {   // los últimos 7 días de una estación, repartidos por día de la semana
+  const n = 86400 / D.step;
+  const out = DAYS.map(() => ({ v: Array(n).fill(null), day: Array(n).fill(null) }));
+  D.when.forEach((w, i) => { const k = Math.floor(w.min * 60 / D.step); out[w.dow].v[k] = s.s[i]; out[w.dow].day[k] = w.day; });
+  return out;
+}
+
+function renderWeek() {
+  const s = selected, host = $("#week"), card = $("#weekCard");
+  let series, yMax, fmt, recent = null;
+  card.querySelector("details").hidden = !s && !hasGroups();
+  $("#weekTitle").textContent = s ? `De lunes a domingo en ${title(s)}` : "De lunes a domingo";
+  if (s) {
+    series = [{ name: "de media", dow: s.dow, color: css("--full"), area: true }];
+    recent = lastWeek(s);
+    yMax = Math.max(1, s.cap ?? 0, ...known(s.dow.flat()), ...known(s.s));
+    fmt = v => `${NUM1.format(v)} bicis`;
+    $("#weekSub").textContent = `Bicis a cada hora: la media de todo el histórico y lo que pasó en los últimos 7 días. Cada franja va de 0 a ${NUM.format(yMax)} bicis.`;
+    $("#weekLegend").replaceChildren(...legend([[lineKey(css("--full")), "Media"], [lineKey(css("--muted")), "Últimos 7 días"]]));
+  } else {
+    if (!hasGroups()) {
+      host.replaceChildren(h("p", { className: "sub" }, "Aún no hay datos suficientes para separar las estaciones por ritmo. Elige una para ver su semana."));
+      $("#weekSub").textContent = ""; $("#weekLegend").replaceChildren(); $("#weekTable").replaceChildren();
+      return;
+    }
+    series = ["day", "night"].map(g => ({ name: GROUPS[g].name.toLowerCase(), dow: D.groups[g].dow.map(x100), color: css(GROUPS[g].color) }));
+    yMax = roundUp(Math.max(...series.flatMap(q => known(q.dow.flat()))));
+    fmt = v => `${NUM.format(v)} %`;
+    $("#weekSub").textContent = `Ocupación media a cada hora, según el ritmo de las estaciones. En la red entera los dos grupos se compensan y la media apenas se mueve. Cada franja va de 0 a ${yMax} %.`;
+    $("#weekLegend").replaceChildren(...legend(["day", "night"].map(g => [lineKey(css(GROUPS[g].color)), `${GROUPS[g].name} (${D.groups[g].n})`])));
+  }
+
+  host.replaceChildren();
+  const small = host.clientWidth < 600, W = Math.max(280, host.clientWidth);
+  const rowH = small ? 56 : 88, gap = 12, pad = { l: small ? 40 : 88, r: 48, t: 8, b: 28 };
+  const H = pad.t + 7 * (rowH + gap) - gap + pad.b, bottom = H - pad.b;
+  const n = series[0].dow[0].length;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, class: "chart", role: "img", tabindex: 0,
+    "aria-label": "Perfil medio de cada día de la semana, de 0 a 24 horas. Usa las flechas para recorrerlo." }, host);
+  const xf = f => pad.l + (W - pad.l - pad.r) * f, x = i => xf(i / n);
+  const base = d => pad.t + d * (rowH + gap) + rowH;
+  const y = (d, v) => base(d) - rowH * Math.min(v, yMax) / yMax;
+
+  el("rect", { x: xf(0), y: pad.t, width: xf(0.25) - xf(0), height: bottom - pad.t, fill: css("--night") }, svg);
+  for (let hr = 0; hr <= 24; hr += small ? 6 : 3) {
+    el("line", { x1: xf(hr / 24), x2: xf(hr / 24), y1: pad.t, y2: bottom, stroke: css("--grid") }, svg);
+    el("text", { x: xf(hr / 24), y: H - 6, "text-anchor": "middle" }, svg).textContent = `${hr} h`;
+  }
+  DAYS.forEach((name, d) => {
+    el("line", { x1: xf(0), x2: xf(1), y1: base(d), y2: base(d), stroke: css("--line") }, svg);
+    el("text", { x: 0, y: base(d) - rowH / 2 + 5, class: "dayname" }, svg).textContent = small ? name.slice(0, 3) : name[0].toUpperCase() + name.slice(1);
+    if (d === 0) {
+      el("text", { x: xf(1) + 8, y: base(d) + 4 }, svg).textContent = "0";
+      el("text", { x: xf(1) + 8, y: base(d) - rowH + 4 }, svg).textContent = s ? NUM.format(yMax) : `${yMax} %`;
+    }
+    // Cierra a las 24 h con la primera franja del día siguiente
+    const line = q => [...q.dow[d], q.dow[(d + 1) % 7][0]];
+    if (series.length === 2) {   // tiñe el hueco entre curvas con el grupo que va por delante
+      const [a, b] = series.map(line);
+      for (const [k, top] of [[0, a], [1, b]]) {
+        const id = `lead${d}${k}`, low = k ? a : b, clip = el("clipPath", { id }, svg);
+        const ok = i => low[i] != null && top[i] != null;
+        let under = "", between = "";
+        for (let i = 0; i < n; i++) {
+          if (!ok(i) || !ok(i + 1)) continue;
+          const X0 = x(i), X1 = x(i + 1);
+          under += `M${X0},${y(d, low[i])}L${X1},${y(d, low[i + 1])}V${base(d) - rowH - gap}H${X0}Z`;   // por encima de la otra curva
+          between += `M${X0},${y(d, top[i])}L${X1},${y(d, top[i + 1])}V${base(d)}H${X0}Z`;               // por debajo de la propia
+        }
+        el("path", { d: under }, clip);
+        el("path", { d: between, "clip-path": `url(#${id})`, fill: series[k].color, "fill-opacity": 0.16, "shape-rendering": "crispEdges" }, svg);
+      }
+    }
+    for (const q of series) {
+      const v = line(q);
+      if (q.area) {   // un tramo de área por cada racha con datos
+        let a = 0;
+        while (a < v.length) {
+          if (v[a] == null) { a++; continue; }
+          let b = a; while (v[b + 1] != null) b++;
+          el("path", { d: `${linePath(v.slice(a, b + 1), i => x(a + i), u => y(d, u))}L${x(b)},${base(d)}L${x(a)},${base(d)}Z`, fill: q.color, "fill-opacity": 0.14 }, svg);
+          a = b + 1;
+        }
+      }
+      if (recent) {
+        const r = recent[d];
+        el("path", { d: linePath(r.v, i => xf(i / r.v.length), u => y(d, u), i => r.day[i] !== r.day[i - 1]), fill: "none", stroke: css("--muted"), "stroke-width": 1, "stroke-linejoin": "round" }, svg);
+      }
+      el("path", { d: linePath(v, x, u => y(d, u)), fill: "none", stroke: q.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    }
+  });
+
+  // La cruceta cruza los siete días; el tooltip lee el día bajo el puntero
+  const cross = el("line", { y1: pad.t, y2: bottom, stroke: css("--muted"), visibility: "hidden" }, svg);
+  const dots = series.map(q => el("circle", { r: 4, fill: q.color, stroke: css("--surface"), "stroke-width": 2, visibility: "hidden" }, svg));
+  const tip = tipIn(card);
+  let ci = Math.round(n / 2), cd = 0;
+  const hide = () => { tip.style.display = "none"; [cross, ...dots].forEach(e => e.setAttribute("visibility", "hidden")); };
+  const show = (i, d) => {
+    ci = i = Math.max(0, Math.min(n - 1, i)); cd = d = Math.max(0, Math.min(6, d));
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(h("div", { className: "t" }, `${DAYS[d]}, ${clock(Math.round(i * 1440 / n))}`));
+    series.forEach((q, k) => {
+      const v = q.dow[d][i];
+      dots[k].setAttribute("visibility", v == null ? "hidden" : "visible");
+      if (v != null) { dots[k].setAttribute("cx", x(i)); dots[k].setAttribute("cy", y(d, v)); }
+      tip.append(tipRow(lineKey(q.color), v == null ? "sin datos" : fmt(v), q.name));
+    });
+    if (recent) {
+      const v = recent[d].v[Math.round(i / n * recent[d].v.length)];
+      tip.append(tipRow(lineKey(css("--muted")), v == null ? "sin datos" : fmt(v), "últimos 7 días"));
+    }
+    const cr = card.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    placeTip(tip, card, hr.left - cr.left + x(i) * hr.width / W, hr.top - cr.top + base(d) - rowH);
+  };
+  svg.addEventListener("pointermove", e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    show(Math.round((px - pad.l) / (W - pad.l - pad.r) * n), Math.floor((e.clientY - r.top - pad.t + gap / 2) / (rowH + gap)));
+  });
+  svg.addEventListener("pointerleave", hide);
+  svg.addEventListener("focus", () => { if (svg.matches(":focus-visible")) show(ci, cd); });
+  svg.addEventListener("blur", hide);
+  svg.addEventListener("keydown", e => {
+    const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (mv) { e.preventDefault(); show(ci + mv[0], cd + mv[1]); } else if (e.key === "Escape") hide();
+  });
+
+  // La misma información en tabla, cada 3 horas
+  const hours = [0, 3, 6, 9, 12, 15, 18, 21];
+  const th = (t, num) => h("th", { className: num ? "num" : "", scope: "col" }, t);
+  $("#weekTable").replaceChildren(h("table", {},
+    h("thead", {}, h("tr", {}, th("Día"), s ? null : th("Grupo"), ...hours.map(x => th(`${x} h`, true)))),
+    h("tbody", {}, ...DAYS.flatMap((name, d) => series.map(q => h("tr", {}, h("td", {}, name), s ? null : h("td", {}, q.name),
+      ...hours.map(hr => { const v = q.dow[d][hr * n / 24]; return h("td", { className: "num" }, v == null ? "—" : s ? NUM1.format(v) : fmt(v)); })))))));
+}
+
+// ---------- mapa de calor de todas las estaciones ----------
+let HEAT_ROWS;
+function renderHeat() {
+  const cv = $("#heat"), n = D.net.occ.length;
+  if (!HEAT_ROWS) {
+    // De más diurna a más nocturna; al final, las que no tienen perfil completo
+    const order = { day: 0, none: 1, night: 2 }, rank = s => order[s.group] ?? 3;
+    HEAT_ROWS = D.stations.filter(s => s.cap).sort((a, b) => rank(a) - rank(b) || (b.rhythm ?? 0) - (a.rhythm ?? 0));
+  }
+  cv.width = n; cv.height = HEAT_ROWS.length;
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(n, HEAT_ROWS.length);
+  const nodata = hex2rgb(css("--nodata"));
+  HEAT_ROWS.forEach((s, r) => {
+    for (let i = 0; i < n; i++) {
+      const v = s.s[i], o = (r * n + i) * 4;
+      const c = v == null ? nodata : occRGB(Math.min(1, v / s.cap));
+      img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    }
+  });
+  ctx.putImageData(img, 0, 0);
+
+  $("#heatSub").textContent = hasGroups()
+    ? `Una fila por estación en los últimos ${Math.round(n * D.step / 86400)} días, de la que más se llena de día (arriba) a la que más se llena de noche (abajo). Mientras unas se vacían, las otras se llenan. Pulsa una fila para verla en el mapa.`
+    : "Una fila por estación; el tiempo avanza hacia la derecha. Pulsa una fila para verla en el mapa.";
+  $("#heatGroups").replaceChildren(...Object.entries(GROUPS).map(([g, G]) => {
+    const first = HEAT_ROWS.findIndex(s => s.group === g), count = HEAT_ROWS.filter(s => s.group === g).length;
+    if (!count) return "";
+    const share = count / HEAT_ROWS.length, e = h("div", {}, ...(share > 0.08 ? [G.name, h("span", {}, `${count} estaciones`)] : []));
+    e.style.cssText = `top:${first / HEAT_ROWS.length * 100}%;height:calc(${share * 100}% - 2px);border-color:var(${G.color})`;
+    return e;
+  }));
+  $("#heatAxis").replaceChildren(...D.when.flatMap((w, i) => {
+    if (w.min !== 0 || i > n * 0.95) return [];
+    const e = h("span", {}, fmtDay.format(new Date(tsAt(i) * 1000))); e.style.left = `${i / n * 100}%`; return [e];
+  }));
+}
+
+const showOnMap = s => {
+  select(s, true);
+  $("#map").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+};
+
+function setupHeatHover() {
+  const cv = $("#heat"), card = $("#heatCard"), tip = tipIn(card);
+  const at = e => {
+    const r = cv.getBoundingClientRect(), clamp = (v, m) => Math.max(0, Math.min(m - 1, Math.floor(v * m)));
+    return [clamp((e.clientX - r.left) / r.width, cv.width), HEAT_ROWS[clamp((e.clientY - r.top) / r.height, cv.height)]];
+  };
+  cv.addEventListener("pointermove", e => {
+    const [i, s] = at(e), v = s.s[i], cr = card.getBoundingClientRect();
+    tip.replaceChildren(h("div", {}, title(s)), h("strong", {}, v == null ? "sin datos" : `${v} / ${s.cap} bicis`), h("div", { className: "t" }, fmtDate(tsAt(i))));
+    placeTip(tip, card, e.clientX - cr.left, e.clientY - cr.top + 12);
+  });
+  cv.addEventListener("pointerleave", () => tip.style.display = "none");
+  cv.addEventListener("click", e => showOnMap(at(e)[1]));
+}
+
+// ---------- mapa ----------
+function markerStyle(s) {
+  const f = occOf(s), isSel = selected?.id === s.id;
+  const fill = mode === "occ" ? occColor(f) : css(s.group ? GROUPS[s.group].color : "--nodata");
+  const faint = mode === "occ" ? f == null : !s.group || s.group === "none";
+  return { radius: isSel ? 12 : 6, color: isSel ? css("--full") : mode === "occ" ? css("--second") : css("--surface"),
+    weight: isSel ? 4 : 1, fillColor: fill, fillOpacity: faint ? 0.45 : 1, opacity: 1 };
+}
+function styleMarkers() { D.stations.forEach(s => { const m = markers[s.id], st = markerStyle(s); m?.setStyle(st).setRadius(st.radius); }); }
+
+function renderMapLegend() {
+  $("#mapLegend").replaceChildren(...(mode === "occ"
+    ? [h("span", {}, "Vacía", h("i", { className: "ramp" }), "Llena"), ...legend([[mark("dot", css("--nodata")), "Sin datos"]])]
+    : legend(Object.entries(GROUPS).map(([g, G]) => [mark("dot", css(G.color)), `${G.name} (${D.groups[g].n})`]))));
+}
+
+function renderMap() {
+  map = L.map("map");
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+  // Encuadre inicial: el grueso de la red, sin las estaciones más alejadas
+  const pts = D.stations.filter(s => s.lat != null);
+  const q = (k, p) => { const v = pts.map(s => s[k]).sort((a, b) => a - b); return v[Math.floor(p * (v.length - 1))]; };
+  if (pts.length) map.fitBounds([[q("lat", 0.05), q("lon", 0.06)], [q("lat", 0.95), q("lon", 0.94)]]);
+  else map.setView([40.4205, -3.7005], 13);
+  for (const s of pts) {
+    const m = L.circleMarker([s.lat, s.lon], markerStyle(s)).addTo(map);
+    m.bindTooltip(h("span", {}, title(s), h("br"), !s.open ? "Fuera de servicio" : s.bikes == null ? "Sin datos" : `${bikesText(s)} bicis`));
+    m.on("click", () => select(s));
+    markers[s.id] = m;
+  }
+}
+
+function select(s, pan = false) {
+  selected = s;
+  styleMarkers(); renderPanel(); renderWeek();
+  document.querySelectorAll("#rows tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === s?.id));
+  if (s && pan && s.lat != null) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15));
+  if (s) markers[s.id]?.bringToFront();
+}
+
+// ---------- tabla ----------
+const COLS = [
+  { k: "name", label: "Estación", get: s => parseInt(s.name) || Infinity },
+  { k: "bikes", label: "Bicis ahora", get: s => s.open ? s.bikes ?? -1 : -1 },
+  { k: "group", label: "Ritmo diario", get: s => s.group ? s.rhythm ?? 0 : -2 },
+  { k: "pEmpty", label: "Vacía", num: true, get: s => s.pEmpty ?? -1 },
+  { k: "pFull", label: "Llena", num: true, get: s => s.pFull ?? -1 },
+];
+let sortKey = "pEmpty", sortDesc = true;
+function renderHead() {
+  $("#thead").replaceChildren(...COLS.map(c => {
+    const on = c.k === sortKey, th = h("th", { className: c.num ? "num" : "", scope: "col" });
+    if (on) th.setAttribute("aria-sort", sortDesc ? "descending" : "ascending");
+    th.append(h("button", { type: "button", onclick: () => {
+      sortDesc = on ? !sortDesc : c.k !== "name"; sortKey = c.k; renderHead(); renderTable();
+    } }, c.label + (on ? (sortDesc ? " ↓" : " ↑") : "")));
+    return th;
+  }));
+}
+const plain = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function renderTable() {
+  const q = plain($("#q").value.trim()), col = COLS.find(c => c.k === sortKey);
+  const rows = D.stations.filter(s => !q || plain(title(s)).includes(q) || s.id === q)
+    .sort((a, b) => { const x = col.get(a), y = col.get(b); return (x < y ? -1 : x > y ? 1 : 0) * (sortDesc ? -1 : 1); });
+  $("#count").textContent = rows.length === 1 ? "1 estación" : `${rows.length} estaciones`;
+  $("#rows").replaceChildren(...rows.map(s => {
+    const live = s.open && s.bikes != null && s.cap;
+    const tr = h("tr", { tabIndex: 0, className: selected?.id === s.id ? "sel" : "", onclick: () => showOnMap(s),
+        onkeydown: e => { if (e.key === "Enter") showOnMap(s); } },
+      h("td", {}, title(s)),
+      h("td", {}, h("span", { className: "count" }, bikesText(s)), live ? docks(s) : null),
+      h("td", {}, s.group ? h("span", { className: "cell" }, mark("dot", css(GROUPS[s.group].color)), GROUPS[s.group].one) : "—"),
+      h("td", { className: "num" }, pct(s.pEmpty)), h("td", { className: "num" }, pct(s.pFull)));
+    tr.dataset.id = s.id;
+    return tr;
+  }));
+}
+
+async function init() {
+  try {
+    const r = await fetch(`data.json?t=${Date.now()}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    D = await r.json();
+  } catch (e) {
+    $("#meta").textContent = `No se pudo cargar data.json (${e.message}). Si abres el archivo en local, sirve la carpeta con: python -m http.server`;
+    return;
+  }
+  setRamp(); setupTime();
+  const days = (D.lastPoll - D.firstPoll) / 86400;
+  const span = days < 2 ? `${Math.round(days * 24)} horas` : `${Math.round(days)} días`;
+  $("#meta").textContent = `${D.stations.length} estaciones, consultadas cada minuto durante ${span}. Último dato: ${fmtDate(D.lastPoll)}`;
+  if (days < 14) $("#notice").replaceChildren(h("p", { className: "notice" }, `Aún hay pocos datos (${span}). Las medias por día y los ritmos serán representativos tras un par de semanas de recogida.`));
+  $("#method").textContent = `Método: el estado de cada estación se consulta cada minuto y aquí se muestra cada ${D.step / 60} min (ocupación = bicis / capacidad). Los instantes sin una consulta correcta en los ${Math.round(D.maxGap / 60)} minutos previos, y las estaciones fuera de servicio, quedan sin dato. El ritmo compara la forma del día laborable medio de cada estación, no cuántas bicis tiene: se separan en dos grupos con k-means, y las que no se parecen con claridad a ninguno quedan sin ritmo claro. Horas en ${D.timezone}.`;
+  if (!hasGroups()) { $("#mode").hidden = true; $("#heatTitle").textContent = "Todas las estaciones"; }
+  renderMap(); renderMapLegend(); renderPanel(); renderWeek(); renderHeat(); setupHeatHover(); renderHead(); renderTable();
+
+  $("#q").addEventListener("input", renderTable);
+  $("#mode").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    mode = b.dataset.mode;
+    document.querySelectorAll("#mode button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    styleMarkers(); renderMapLegend();
+  });
+  let rt, lastW = innerWidth;
+  addEventListener("resize", () => {
+    if (innerWidth === lastW) return;   // en móvil, la barra del navegador también dispara resize
+    lastW = innerWidth; clearTimeout(rt); rt = setTimeout(() => { renderPanel(); renderWeek(); }, 150);
+  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    setRamp(); styleMarkers(); renderMapLegend(); renderPanel(); renderWeek(); renderHeat(); renderTable();
+  });
+}
+init();
+</script>
+</body>
+</html>
